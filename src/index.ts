@@ -1,6 +1,7 @@
 import express from "express";
 import { WebSocketServer } from "ws";
-import { createSession, getSession } from "./services/session.js";
+import { addMessage, createSession, getSession } from "./services/session.js";
+import { graph } from "./agent/graph.js";
 
 const app = express();
 app.use(express.json());
@@ -39,8 +40,19 @@ wss.on("connection", async (ws, req) => {
 
   console.log(`Client connected to session ${session.sessionId}`);
 
-  ws.on("message", (data) => {
+  const result = await graph.invoke({ tenant: session.tenant });
+  const greeting = result.messages[result.messages.length - 1];
+  if (greeting) {
+    await addMessage(session.sessionId, greeting);
+    ws.send(JSON.stringify(greeting));
+  }
+
+  ws.on("message", async (data) => {
     const text = data.toString();
-    ws.send(JSON.stringify({ role: "agent", content: `You said: ${text}` }));
+    await addMessage(session.sessionId, { role: "user", content: text });
+
+    const reply = { role: "agent" as const, content: `You said: ${text}` };
+    await addMessage(session.sessionId, reply);
+    ws.send(JSON.stringify(reply));
   });
 });
