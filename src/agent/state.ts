@@ -9,4 +9,5 @@ export const AgentState = Annotation.Root({
     default: () => [],
   }),
   currentStep: Annotation<string>,
+  nextStep: Annotation<string | undefined>,
 });

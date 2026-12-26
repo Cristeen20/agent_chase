@@ -2,6 +2,7 @@ import express from "express";
 import { WebSocketServer } from "ws";
 import { addMessage, createSession, getSession } from "./services/session.js";
 import { graph } from "./agent/graph.js";
+import { Command } from "@langchain/langgraph";
 
 const app = express();
 app.use(express.json());
@@ -40,7 +41,10 @@ wss.on("connection", async (ws, req) => {
 
   console.log(`Client connected to session ${session.sessionId}`);
 
-  const result = await graph.invoke({ tenant: session.tenant });
+  const result = await graph.invoke(
+    { tenant: session.tenant },
+    { configurable: { thread_id: session.sessionId } }
+  );
   const greeting = result.messages[result.messages.length - 1];
   if (greeting) {
     await addMessage(session.sessionId, greeting);
@@ -51,8 +55,15 @@ wss.on("connection", async (ws, req) => {
     const text = data.toString();
     await addMessage(session.sessionId, { role: "user", content: text });
 
-    const reply = { role: "agent" as const, content: `You said: ${text}` };
-    await addMessage(session.sessionId, reply);
-    ws.send(JSON.stringify(reply));
+    const result = await graph.invoke(
+      new Command({ resume: text }),
+      { configurable: { thread_id: session.sessionId } }
+    );
+
+    const reply = result.messages[result.messages.length - 1];
+    if (reply) {
+      await addMessage(session.sessionId, reply);
+      ws.send(JSON.stringify(reply));
+    }
   });
 });
