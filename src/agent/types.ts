@@ -5,10 +5,17 @@ export interface Transition {
   description: string;
 }
 
+export interface NodeVariable {
+  name: string;
+  description: string;
+  type: "string" | "string[]";
+}
+
 export interface NodeConfig {
   name: string;
   systemPrompt: string;
   model?: string;
   transitions: Transition[];
   tools?: StructuredToolInterface[];
+  variables?: NodeVariable[];
 }

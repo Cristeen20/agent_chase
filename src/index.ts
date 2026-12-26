@@ -5,6 +5,7 @@ import { graph } from "./agent/graph.js";
 import { Command } from "@langchain/langgraph";
 import { OpenAISpeechToText } from "./services/stt/openai.js";
 import { OpenAITextToSpeech } from "./services/tts/openai.js";
+import type { Message } from "./types/session.js";
 
 const app = express();
 app.use(express.json());
@@ -44,8 +45,9 @@ wss.on("connection", async (ws, req) => {
   const stt = new OpenAISpeechToText(session.tenant.language);
   const tts = new OpenAITextToSpeech(session.tenant.voiceId);
 
-  async function sendReply(message: { role: "agent" | "user"; content: string }) {
-    ws.send(JSON.stringify(message));
+  async function sendReply(message: Message, variables: Record<string, unknown> = {}) {
+    ws.send(JSON.stringify({ ...message, variables }));
+    if (!message.content) return;
     const audio = await tts.synthesize(message.content);
     ws.send(audio);
   }
@@ -59,7 +61,7 @@ wss.on("connection", async (ws, req) => {
   const greeting = result.messages[result.messages.length - 1];
   if (greeting) {
     await addMessage(session.sessionId, greeting);
-    await sendReply(greeting);
+    await sendReply(greeting, result.variables);
   }
 
   ws.on("message", async (data, isBinary) => {
@@ -80,7 +82,7 @@ wss.on("connection", async (ws, req) => {
     const reply = result.messages[result.messages.length - 1];
     if (reply) {
       await addMessage(session.sessionId, reply);
-      await sendReply(reply);
+      await sendReply(reply, result.variables);
     }
 
     const state = await graph.getState({ configurable: { thread_id: session.sessionId } });

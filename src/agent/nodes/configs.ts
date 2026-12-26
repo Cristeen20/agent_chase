@@ -28,11 +28,18 @@ export const triageConfig: NodeConfig = {
 export const diagnosisConfig: NodeConfig = {
   name: "diagnosis",
   systemPrompt:
-    "Analyse the conversation and the test results. Tell the user the most likely cause and how to fix it, in simple words. " +
+    "Analyse the conversation and the test results. " +
+    "Call set_variables with the cause and the solution steps. " +
+    "In your reply, give only the most likely cause in one or two simple sentences and say the steps are on their screen. " +
+    "Never read the steps out. " +
     "Always explain your conclusion to the user first and wait for their reply before moving on. Keep replies short.",
   transitions: [
     { to: "wrap_up", description: "You already explained the cause and fix in a previous message, and the user has replied that they understand or have no more questions." },
     { to: "escalation", description: "The issue cannot be fixed remotely or is outside scope." },
+  ],
+  variables: [
+    { name: "cause", type: "string", description: "The most likely cause, in one short sentence." },
+    { name: "solutionSteps", type: "string[]", description: "Fix steps as short actions, no explanations or questions." },
   ],
 };
 

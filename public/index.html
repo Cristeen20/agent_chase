@@ -10,6 +10,7 @@
     const log = document.getElementById("log");
     const input = document.getElementById("input");
     let ws;
+    let lastSteps = "";
 
     function addLine(text) {
       const p = document.createElement("p");
@@ -33,7 +34,20 @@
           return;
         }
         const msg = JSON.parse(e.data);
-        addLine((msg.role === "user" ? "You: " : "Agent: ") + msg.content);
+        if (msg.content) {
+          addLine((msg.role === "user" ? "You: " : "Agent: ") + msg.content);
+        }
+        const steps = msg.variables?.solutionSteps;
+        if (steps?.length && JSON.stringify(steps) !== lastSteps) {
+          lastSteps = JSON.stringify(steps);
+          const ol = document.createElement("ol");
+          steps.forEach((item) => {
+            const li = document.createElement("li");
+            li.textContent = item;
+            ol.appendChild(li);
+          });
+          log.appendChild(ol);
+        }
       };
     }
 
