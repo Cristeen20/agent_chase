@@ -5,6 +5,16 @@ import type { NodeConfig } from "./types.js";
 
 const MAX_TOOL_ROUNDS = 5;
 
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+
+const CONVERSATION_RULES = `
+
+Conversation rules:
+- Read the whole conversation before replying.
+- Never ask for information the user has already given, even if it was given in an earlier step.
+- Never repeat a question you have already asked.
+- Ask at most one question per reply, and do not say the same sentence twice.`;
+
 export function createAgentNode(config: NodeConfig) {
   const transitionTools = config.transitions.map((t) => ({
     type: "function" as const,
@@ -26,8 +36,11 @@ export function createAgentNode(config: NodeConfig) {
       ? `\n\nTest results so far:\n${state.toolResults.join("\n")}`
       : "";
 
+    const language = languageNames.of(state.tenant.language) ?? "English";
+    const languageRule = `\n\nAlways reply in ${language}, even if the user writes or speaks in another language.`;
+
     const conversation: BaseMessageLike[] = [
-      { role: "system", content: config.systemPrompt + previousResults },
+      { role: "system", content: config.systemPrompt + CONVERSATION_RULES + languageRule + previousResults },
       ...state.messages.map((m) => ({
         role: m.role === "agent" ? "assistant" : "user",
         content: m.content,

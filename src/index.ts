@@ -3,6 +3,8 @@ import { WebSocketServer } from "ws";
 import { addMessage, createSession, getSession } from "./services/session.js";
 import { graph } from "./agent/graph.js";
 import { Command } from "@langchain/langgraph";
+import { OpenAISpeechToText } from "./services/stt/openai.js";
+import { OpenAITextToSpeech } from "./services/tts/openai.js";
 
 const app = express();
 app.use(express.json());
@@ -39,6 +41,15 @@ wss.on("connection", async (ws, req) => {
     return;
   }
 
+  const stt = new OpenAISpeechToText(session.tenant.language);
+  const tts = new OpenAITextToSpeech(session.tenant.voiceId);
+
+  async function sendReply(message: { role: "agent" | "user"; content: string }) {
+    ws.send(JSON.stringify(message));
+    const audio = await tts.synthesize(message.content);
+    ws.send(audio);
+  }
+
   console.log(`Client connected to session ${session.sessionId}`);
 
   const result = await graph.invoke(
@@ -48,11 +59,17 @@ wss.on("connection", async (ws, req) => {
   const greeting = result.messages[result.messages.length - 1];
   if (greeting) {
     await addMessage(session.sessionId, greeting);
-    ws.send(JSON.stringify(greeting));
+    await sendReply(greeting);
   }
 
-  ws.on("message", async (data) => {
-    const text = data.toString();
+  ws.on("message", async (data, isBinary) => {
+    const text = isBinary
+      ? await stt.transcribe(data as Buffer)
+      : data.toString();
+
+    if (isBinary) {
+      ws.send(JSON.stringify({ role: "user", content: text }));
+    }
     await addMessage(session.sessionId, { role: "user", content: text });
 
     const result = await graph.invoke(
@@ -63,7 +80,12 @@ wss.on("connection", async (ws, req) => {
     const reply = result.messages[result.messages.length - 1];
     if (reply) {
       await addMessage(session.sessionId, reply);
-      ws.send(JSON.stringify(reply));
+      await sendReply(reply);
+    }
+
+    const state = await graph.getState({ configurable: { thread_id: session.sessionId } });
+    if (state.next.length === 0) {
+      ws.close(1000, "Conversation ended");
     }
   });
 });

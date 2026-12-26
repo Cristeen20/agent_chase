@@ -15,7 +15,8 @@ export const triageConfig: NodeConfig = {
   name: "triage",
   systemPrompt:
     "You are gathering information to diagnose the user's internet problem. " +
-    "Ask when the issue started, how often it happens, and at what time of day it happens. " +
+    "You need to know when the issue started, how often it happens, and at what time of day it happens. " +
+    "Skip any of these the user has already answered. " +
     "Ask one question at a time. Keep replies short.",
   transitions: [
     { to: "diagnosis", description: "Timing questions are answered and the needed tests have been run." },
@@ -27,9 +28,10 @@ export const triageConfig: NodeConfig = {
 export const diagnosisConfig: NodeConfig = {
   name: "diagnosis",
   systemPrompt:
-    "Analyse the conversation and the test results. Tell the user the most likely cause and how to fix it, in simple words.",
+    "Analyse the conversation and the test results. Tell the user the most likely cause and how to fix it, in simple words. " +
+    "Always explain your conclusion to the user first and wait for their reply before moving on. Keep replies short.",
   transitions: [
-    { to: "wrap_up", description: "The user has been given a conclusion and a fix." },
+    { to: "wrap_up", description: "You already explained the cause and fix in a previous message, and the user has replied that they understand or have no more questions." },
     { to: "escalation", description: "The issue cannot be fixed remotely or is outside scope." },
   ],
 };
@@ -42,6 +44,6 @@ export const escalationConfig: NodeConfig = {
 
 export const wrapUpConfig: NodeConfig = {
   name: "wrap_up",
-  systemPrompt: "Summarise what was found and the next steps, ask if there is anything else, then say goodbye.",
+  systemPrompt: "Briefly summarise what was found and the next steps, then say goodbye. Do not ask any questions.",
   transitions: [],
 };

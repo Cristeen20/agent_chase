@@ -1,4 +1,5 @@
-import { StateGraph, START, END, MemorySaver } from "@langchain/langgraph";
+import { StateGraph, START, END } from "@langchain/langgraph";
+import { RedisSaver } from "@langchain/langgraph-checkpoint-redis";
 import { AgentState } from "./state.js";
 import { createAgentNode } from "./createNode.js";
 import { listenNode } from "./nodes/listen.js";
@@ -25,6 +26,8 @@ function routeAfterListen(state: typeof AgentState.State) {
   return state.currentStep;
 }
 
+const checkpointer = await RedisSaver.fromUrl("redis://localhost:6379");
+
 export const graph = new StateGraph(AgentState)
   .addNode("greeting", createAgentNode(greetingConfig))
   .addNode("triage", createAgentNode(triageConfig))
@@ -39,4 +42,4 @@ export const graph = new StateGraph(AgentState)
   .addConditionalEdges("escalation", routeAfterAgent)
   .addConditionalEdges("wrap_up", routeAfterAgent)
   .addConditionalEdges("listen", routeAfterListen)
-  .compile({ checkpointer: new MemorySaver() });
+  .compile({ checkpointer });

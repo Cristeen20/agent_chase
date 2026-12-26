@@ -4,7 +4,8 @@ const tenants: Record<string, TenantConfig> = {
   "tenant-1": {
     tenantId: "tenant-1",
     name: "Acme Corp",
-    voiceId: "voice-123",
+    voiceId: "alloy",
+    language: "en",
     escalationPhone: "+10000000000",
     featureFlags: { escalation: true },
   },

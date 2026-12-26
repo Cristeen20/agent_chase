@@ -4,6 +4,7 @@
   <div id="log"></div>
   <input id="input" placeholder="Type a message" />
   <button id="send">Send</button>
+  <button id="talk">Hold to talk</button>
 
   <script>
     const log = document.getElementById("log");
@@ -26,7 +27,14 @@
 
       ws = new WebSocket(`ws://${location.host}?sessionId=${session.sessionId}`);
       ws.onopen = () => addLine("Connected");
-      ws.onmessage = (e) => addLine("Agent: " + JSON.parse(e.data).content);
+      ws.onmessage = (e) => {
+        if (e.data instanceof Blob) {
+          new Audio(URL.createObjectURL(e.data)).play();
+          return;
+        }
+        const msg = JSON.parse(e.data);
+        addLine((msg.role === "user" ? "You: " : "Agent: ") + msg.content);
+      };
     }
 
     document.getElementById("send").onclick = () => {
@@ -34,6 +42,26 @@
       ws.send(input.value);
       input.value = "";
     };
+
+    let recorder;
+    let chunks = [];
+
+    const talk = document.getElementById("talk");
+
+    talk.onmousedown = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      chunks = [];
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = async () => {
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        ws.send(await blob.arrayBuffer());
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.start();
+    };
+
+    talk.onmouseup = () => recorder?.stop();
 
     start();
   </script>
