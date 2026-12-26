@@ -4,23 +4,7 @@ A voice support agent for internet troubleshooting, built on LangGraph and OpenA
 
 ## How it works
 
-The conversation is a LangGraph state machine. Each step is an LLM node with its own prompt, tools and allowed transitions:
-
-```
-greeting → triage → diagnosis → wrap_up
-              │          │
-              └──────────┴──→ escalation
-```
-
-| Step | What it does |
-| --- | --- |
-| `greeting` | Greets the user and works out what the problem is |
-| `triage` | Asks when, how often and at what time it happens; runs `speed_test` and `website_load_test` |
-| `diagnosis` | Gives the likely cause and sends fix steps to the screen (as `variables`) |
-| `escalation` | Summarises the issue and transfers to a human |
-| `wrap_up` | Recaps the cause and says goodbye |
-
-Between agent turns the graph pauses in a `listen` node (`interrupt`) and resumes when the user's next message arrives. The model moves between steps by calling `go_to_<step>` tools.
+The conversation is a LangGraph state machine. Each step is an LLM node with its own prompt, tools and allowed transitions, defined in `src/agent/nodes/configs.ts`. The model moves between steps by calling `go_to_<step>` tools, and between turns the graph pauses until the user's next message arrives.
 
 Audio runs over a WebSocket: the browser sends recorded audio, the server transcribes it (`gpt-4o-transcribe`), runs the graph, and replies with JSON text plus synthesized speech (`gpt-4o-mini-tts`).
 
