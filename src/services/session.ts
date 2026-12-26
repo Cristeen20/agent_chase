@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { redis } from "../lib/redis.js";
+import { store } from "../lib/store.js";
 import { getTenantConfig } from "../config/tenants.js";
 import type { Message, Session } from "../types/session.js";
+
+const SESSION_TTL_SECONDS = 60 * 60;
 
 export async function createSession(tenantId: string): Promise<Session> {
   const tenant = getTenantConfig(tenantId);
@@ -16,12 +18,12 @@ export async function createSession(tenantId: string): Promise<Session> {
     createdAt: new Date().toISOString(),
   };
 
-  await redis.set(`session:${session.sessionId}`, JSON.stringify(session));
+  await store.set(`session:${session.sessionId}`, JSON.stringify(session), SESSION_TTL_SECONDS);
   return session;
 }
 
 export async function getSession(sessionId: string): Promise<Session | null> {
-  const data = await redis.get(`session:${sessionId}`);
+  const data = await store.get(`session:${sessionId}`);
   return data ? (JSON.parse(data) as Session) : null;
 }
 
@@ -30,5 +32,9 @@ export async function addMessage(sessionId: string, message: Message): Promise<v
   if (!session) return;
 
   session.messages.push(message);
-  await redis.set(`session:${sessionId}`, JSON.stringify(session));
+  await store.set(`session:${sessionId}`, JSON.stringify(session), SESSION_TTL_SECONDS);
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  await store.delete(`session:${sessionId}`);
 }

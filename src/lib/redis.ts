@@ -1,14 +1,8 @@
 import { Redis } from "ioredis";
 
-function resolveRedisUrl(): string {
-  const url = process.env.REDIS_URL;
-  if (url) return url;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("REDIS_URL must be set in production");
-  }
-  return "redis://localhost:6379";
-}
+// Set REDIS_URL to persist sessions and graph checkpoints in Redis.
+// Leave it unset to keep everything in this process's memory (lost on restart,
+// single instance only).
+export const redisUrl = process.env.REDIS_URL || null;
 
-export const redisUrl = resolveRedisUrl();
-
-export const redis = new Redis(redisUrl);
+export const redis = redisUrl ? new Redis(redisUrl) : null;

@@ -1,7 +1,8 @@
 import express from "express";
 import { WebSocketServer } from "ws";
-import { addMessage, createSession, getSession } from "./services/session.js";
-import { graph } from "./agent/graph.js";
+import { addMessage, createSession, deleteSession, getSession } from "./services/session.js";
+import { checkpointer, graph } from "./agent/graph.js";
+import { storeKind } from "./lib/store.js";
 import { Command } from "@langchain/langgraph";
 import { OpenAISpeechToText } from "./services/stt/openai.js";
 import { OpenAITextToSpeech } from "./services/tts/openai.js";
@@ -27,7 +28,7 @@ app.post("/sessions", async (req, res) => {
 });
 
 const server = app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT} (state: ${storeKind})`);
 });
 
 const wss = new WebSocketServer({ server });
@@ -53,6 +54,13 @@ wss.on("connection", async (ws, req) => {
   }
 
   console.log(`Client connected to session ${session.sessionId}`);
+
+  // In-memory mode has no TTLs on checkpoints, so free the call's state when it ends.
+  ws.on("close", async () => {
+    if (storeKind !== "memory") return;
+    await deleteSession(session.sessionId);
+    await checkpointer.deleteThread(session.sessionId);
+  });
 
   const result = await graph.invoke(
     { tenant: session.tenant },
