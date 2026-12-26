@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<body>
+  <div id="log"></div>
+  <input id="input" placeholder="Type a message" />
+  <button id="send">Send</button>
+
+  <script>
+    const log = document.getElementById("log");
+    const input = document.getElementById("input");
+    let ws;
+
+    function addLine(text) {
+      const p = document.createElement("p");
+      p.textContent = text;
+      log.appendChild(p);
+    }
+
+    async function start() {
+      const res = await fetch("/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantId: "tenant-1" }),
+      });
+      const session = await res.json();
+
+      ws = new WebSocket(`ws://${location.host}?sessionId=${session.sessionId}`);
+      ws.onopen = () => addLine("Connected");
+      ws.onmessage = (e) => addLine("Agent: " + JSON.parse(e.data).content);
+    }
+
+    document.getElementById("send").onclick = () => {
+      addLine("You: " + input.value);
+      ws.send(input.value);
+      input.value = "";
+    };
+
+    start();
+  </script>
+</body>
+</html>
