@@ -10,7 +10,7 @@ import type { Message } from "./types/session.js";
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });

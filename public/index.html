@@ -348,7 +348,7 @@
       const session = await res.json();
       $("title").textContent = `${session.tenant.name} internet support`;
 
-      ws = new WebSocket(`ws://${location.host}?sessionId=${session.sessionId}`);
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}?sessionId=${session.sessionId}`);
       ws.onopen = () => setPhase("thinking");
       ws.onmessage = handleMessage;
       ws.onclose = (e) => {
