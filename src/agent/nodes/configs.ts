@@ -1,4 +1,5 @@
 import type { NodeConfig } from "../types.js";
+import { speedTest, websiteLoadTest } from "../tools/diagnostics.js";
 
 export const greetingConfig: NodeConfig = {
   name: "greeting",
@@ -20,6 +21,7 @@ export const triageConfig: NodeConfig = {
     { to: "diagnosis", description: "Timing questions are answered and the needed tests have been run." },
     { to: "escalation", description: "The issue is outside the scope of internet troubleshooting." },
   ],
+  tools: [speedTest, websiteLoadTest],
 };
 
 export const diagnosisConfig: NodeConfig = {

@@ -1,15 +1,42 @@
-import { StateGraph, START, MemorySaver } from "@langchain/langgraph";
+import { StateGraph, START, END, MemorySaver } from "@langchain/langgraph";
 import { AgentState } from "./state.js";
-import { greetingNode } from "./nodes/greeting.js";
+import { createAgentNode } from "./createNode.js";
 import { listenNode } from "./nodes/listen.js";
-import { respondNode } from "./nodes/respond.js";
+import {
+  greetingConfig,
+  triageConfig,
+  diagnosisConfig,
+  escalationConfig,
+  wrapUpConfig,
+} from "./nodes/configs.js";
+
+const configs = [greetingConfig, triageConfig, diagnosisConfig, escalationConfig, wrapUpConfig];
+
+function routeAfterAgent(state: typeof AgentState.State) {
+  if (state.nextStep) return state.nextStep;
+
+  const config = configs.find((c) => c.name === state.currentStep);
+  if (!config || config.transitions.length === 0) return END;
+
+  return "listen";
+}
+
+function routeAfterListen(state: typeof AgentState.State) {
+  return state.currentStep;
+}
 
 export const graph = new StateGraph(AgentState)
-  .addNode("greeting", greetingNode)
+  .addNode("greeting", createAgentNode(greetingConfig))
+  .addNode("triage", createAgentNode(triageConfig))
+  .addNode("diagnosis", createAgentNode(diagnosisConfig))
+  .addNode("escalation", createAgentNode(escalationConfig))
+  .addNode("wrap_up", createAgentNode(wrapUpConfig))
   .addNode("listen", listenNode)
-  .addNode("respond", respondNode)
   .addEdge(START, "greeting")
-  .addEdge("greeting", "listen")
-  .addEdge("listen", "respond")
-  .addEdge("respond", "listen")
+  .addConditionalEdges("greeting", routeAfterAgent)
+  .addConditionalEdges("triage", routeAfterAgent)
+  .addConditionalEdges("diagnosis", routeAfterAgent)
+  .addConditionalEdges("escalation", routeAfterAgent)
+  .addConditionalEdges("wrap_up", routeAfterAgent)
+  .addConditionalEdges("listen", routeAfterListen)
   .compile({ checkpointer: new MemorySaver() });

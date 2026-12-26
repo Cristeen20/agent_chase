@@ -10,4 +10,8 @@ export const AgentState = Annotation.Root({
   }),
   currentStep: Annotation<string>,
   nextStep: Annotation<string | undefined>,
+  toolResults: Annotation<string[]>({
+    reducer: (current, update) => current.concat(update),
+    default: () => [],
+  }),
 });

@@ -1,9 +1,12 @@
+import { ToolMessage, type BaseMessageLike } from "@langchain/core/messages";
 import { getLLM } from "../lib/llm.js";
 import type { AgentState } from "./state.js";
 import type { NodeConfig } from "./types.js";
 
+const MAX_TOOL_ROUNDS = 5;
+
 export function createAgentNode(config: NodeConfig) {
-  const tools = config.transitions.map((t) => ({
+  const transitionTools = config.transitions.map((t) => ({
     type: "function" as const,
     function: {
       name: `go_to_${t.to}`,
@@ -11,27 +14,63 @@ export function createAgentNode(config: NodeConfig) {
       parameters: { type: "object", properties: {} },
     },
   }));
+  const actionTools = config.tools ?? [];
+  const allTools = [...transitionTools, ...actionTools];
 
   const baseLlm = getLLM(config.model);
-  const llm = tools.length ? baseLlm.bindTools(tools) : baseLlm;
+  const llm = allTools.length ? baseLlm.bindTools(allTools) : baseLlm;
 
   return async (state: typeof AgentState.State) => {
-    const response = await llm.invoke([
-      { role: "system", content: config.systemPrompt },
+    const newToolResults: string[] = [];
+    const previousResults = state.toolResults.length
+      ? `\n\nTest results so far:\n${state.toolResults.join("\n")}`
+      : "";
+
+    const conversation: BaseMessageLike[] = [
+      { role: "system", content: config.systemPrompt + previousResults },
       ...state.messages.map((m) => ({
         role: m.role === "agent" ? "assistant" : "user",
         content: m.content,
       })),
-    ]);
+    ];
 
-    const toolCall = response.tool_calls?.[0];
-    const nextStep = toolCall ? toolCall.name.replace("go_to_", "") : undefined;
-    const content = typeof response.content === "string" ? response.content : "";
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      const response = await llm.invoke(conversation);
+      const toolCalls = response.tool_calls ?? [];
+
+      const transition = toolCalls.find((tc) => tc.name.startsWith("go_to_"));
+      if (transition) {
+        return {
+          currentStep: config.name,
+          nextStep: transition.name.replace("go_to_", ""),
+          toolResults: newToolResults,
+        };
+      }
+
+      if (toolCalls.length === 0) {
+        const content = typeof response.content === "string" ? response.content : "";
+        return {
+          messages: content ? [{ role: "agent" as const, content }] : [],
+          currentStep: config.name,
+          nextStep: undefined,
+          toolResults: newToolResults,
+        };
+      }
+
+      conversation.push(response);
+      for (const tc of toolCalls) {
+        const actionTool = actionTools.find((t) => t.name === tc.name);
+        const result = actionTool ? await actionTool.invoke(tc.args) : "Unknown tool";
+        newToolResults.push(`${tc.name}: ${result}`);
+        conversation.push(new ToolMessage({ content: String(result), tool_call_id: tc.id ?? "" }));
+      }
+    }
 
     return {
-      messages: content ? [{ role: "agent" as const, content }] : [],
+      messages: [{ role: "agent" as const, content: "Sorry, something went wrong. Let me try again." }],
       currentStep: config.name,
-      nextStep,
+      nextStep: undefined,
+      toolResults: newToolResults,
     };
   };
 }
