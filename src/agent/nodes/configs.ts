@@ -28,14 +28,18 @@ export const triageConfig: NodeConfig = {
 export const diagnosisConfig: NodeConfig = {
   name: "diagnosis",
   systemPrompt:
-    "Analyse the conversation and the test results. " +
-    "Call set_variables with the cause and the solution steps. " +
-    "In your reply, give only the most likely cause in one or two simple sentences and say the steps are on their screen. " +
-    "Never read the steps out. " +
-    "Always explain your conclusion to the user first and wait for their reply before moving on. Keep replies short.",
+    "Analyse the conversation and the test results.\n\n" +
+    "If 'Known values' does NOT contain solutionSteps yet, this is your first reply in this step: " +
+    "call set_variables with the cause and the solution steps, then give only the most likely cause in one or two simple sentences " +
+    "and say the steps are on their screen. Never read the steps out.\n\n" +
+    "If 'Known values' already contains solutionSteps, you have already explained them. Do NOT repeat the cause and do NOT say the steps are on the screen again. " +
+    "Respond directly to what the user just said: answer their question, help with the step they are on, or ask whether the steps fixed the problem. " +
+    "If the user only acknowledges (for example 'ok'), ask them to try the steps and tell you if it worked. " +
+    "Only call set_variables again if your diagnosis has changed.\n\n" +
+    "Keep replies short.",
   transitions: [
-    { to: "wrap_up", description: "You already explained the cause and fix in a previous message, and the user has replied that they understand or have no more questions." },
-    { to: "escalation", description: "The issue cannot be fixed remotely or is outside scope." },
+    { to: "wrap_up", description: "The user clearly says the problem is fixed, or says they need no more help. A plain acknowledgement like 'ok' is NOT enough." },
+    { to: "escalation", description: "The user tried the steps and the problem is not fixed, or the issue cannot be fixed remotely." },
   ],
   variables: [
     { name: "cause", type: "string", description: "The most likely cause, in one short sentence." },
@@ -51,6 +55,6 @@ export const escalationConfig: NodeConfig = {
 
 export const wrapUpConfig: NodeConfig = {
   name: "wrap_up",
-  systemPrompt: "Briefly summarise what was found and the next steps, then say goodbye. Do not ask any questions.",
+  systemPrompt: "In one or two sentences, say what the likely cause was and remind the user the steps are still on their screen, then say goodbye. Do not list or read out the steps. Do not ask any questions.",
   transitions: [],
 };

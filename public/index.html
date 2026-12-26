@@ -1,83 +1,452 @@
 <!doctype html>
-<html>
-<body>
-  <div id="log"></div>
-  <input id="input" placeholder="Type a message" />
-  <button id="send">Send</button>
-  <button id="talk">Hold to talk</button>
-
-  <script>
-    const log = document.getElementById("log");
-    const input = document.getElementById("input");
-    let ws;
-    let lastSteps = "";
-
-    function addLine(text) {
-      const p = document.createElement("p");
-      p.textContent = text;
-      log.appendChild(p);
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Internet Support Line</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #eef2f5;
+      --surface: #ffffff;
+      --ink: #18212b;
+      --muted: #5b6774;
+      --line: #d5dce3;
+      --signal: #0e7c78;
+      --signal-soft: #d4ecea;
+      --speaking: #b7791f;
+      --speaking-soft: #f5e7cf;
+      --danger: #b42318;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: #121820;
+        --surface: #1a222c;
+        --ink: #e6ebf0;
+        --muted: #9aa6b2;
+        --line: #2c3743;
+        --signal: #3fb8b1;
+        --signal-soft: #173634;
+        --speaking: #e0a64a;
+        --speaking-soft: #3a2e1a;
+        --danger: #f07a6f;
+      }
     }
 
-    async function start() {
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+      font-size: 17px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input { font: inherit; color: inherit; }
+    :focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; }
+
+    .wrap { width: 100%; max-width: 640px; margin: 0 auto; padding: 0 16px; }
+
+    header { border-bottom: 1px solid var(--line); background: var(--surface); }
+    header .wrap { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 14px; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    #status { color: var(--muted); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    #status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    body[data-phase="ready"] #status .dot,
+    body[data-phase="recording"] #status .dot { background: var(--signal); }
+    body[data-phase="speaking"] #status .dot { background: var(--speaking); }
+
+    main { flex: 1; overflow-y: auto; }
+    #log { padding-block: 24px 32px; display: flex; flex-direction: column; gap: 20px; }
+
+    .turn { max-width: 52ch; }
+    .turn .who { font-size: 14px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+    .turn p { margin: 0; }
+    .turn.user { align-self: flex-end; text-align: right; }
+    .turn.agent.live p { color: var(--ink); }
+    .turn.agent.live .who { color: var(--speaking); }
+
+    .steps {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--signal);
+      border-radius: 6px;
+      padding: 16px 18px;
+      max-width: 52ch;
+    }
+    .steps h2 { margin: 0 0 10px; font-size: 16px; }
+    .steps ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 8px; }
+    .steps li { counter-increment: step; }
+    .steps label { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; cursor: pointer; }
+    .steps label::before {
+      content: counter(step);
+      width: 28px; height: 28px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: var(--signal-soft); color: var(--signal); font-weight: 700; font-size: 14px;
+    }
+    .steps input { position: absolute; opacity: 0; pointer-events: none; }
+    .steps input:checked + span { color: var(--muted); text-decoration: line-through; }
+    .steps li:has(input:checked) label::before { content: "✓"; background: var(--signal); color: var(--surface); }
+    .steps li:has(input:focus-visible) label { outline: 3px solid var(--signal); outline-offset: 2px; border-radius: 4px; }
+
+    .notice { color: var(--muted); font-size: 15px; text-align: center; }
+    .notice.error { color: var(--danger); }
+
+    /* Dock */
+    .dock { border-top: 1px solid var(--line); background: var(--surface); }
+    .dock .wrap { padding-block: 18px 22px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+
+    #mic {
+      --level: 0;
+      position: relative;
+      width: 84px; height: 84px; border-radius: 50%;
+      border: none; cursor: pointer;
+      background: var(--signal); color: #fff;
+      display: grid; place-items: center;
+      transition: background-color .2s, transform .1s;
+    }
+    #mic svg { width: 34px; height: 34px; }
+    #mic::after {
+      content: "";
+      position: absolute; inset: -6px; border-radius: 50%;
+      border: 3px solid var(--signal);
+      opacity: 0;
+      transform: scale(calc(1 + var(--level) * 0.45));
+      transition: transform 60ms linear;
+    }
+    #mic:active:not(:disabled) { transform: scale(0.97); }
+    #mic:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+    body[data-phase="speaking"] #mic:disabled { background: var(--speaking-soft); color: var(--speaking); }
+    body[data-phase="recording"] #mic { background: var(--danger); }
+    body[data-phase="recording"] #mic::after { opacity: 1; border-color: var(--danger); }
+
+    #hint { margin: 0; font-size: 15px; color: var(--muted); min-height: 1.5em; text-align: center; }
+
+    #typeForm { display: none; width: 100%; gap: 8px; }
+    #typeForm.open { display: flex; }
+    #typeForm input {
+      flex: 1; min-width: 0; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: 6px; background: var(--paper);
+    }
+    .btn {
+      padding: 10px 16px; border-radius: 6px; border: 1px solid var(--line);
+      background: var(--surface); cursor: pointer; font-weight: 700;
+    }
+    .btn.primary { background: var(--signal); border-color: var(--signal); color: #fff; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .linkish { background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 15px; padding: 4px; }
+
+    /* Start screen */
+    #startScreen { flex: 1; display: grid; place-items: center; text-align: center; }
+    #startScreen h2 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+    #startScreen p { color: var(--muted); margin: 0 0 24px; }
+    body:not([data-phase="idle"]) #startScreen { display: none; }
+    body[data-phase="idle"] main, body[data-phase="idle"] .dock { display: none; }
+
+    @media (prefers-reduced-motion: reduce) {
+      #mic, #mic::after { transition: none; }
+    }
+  </style>
+</head>
+<body data-phase="idle">
+  <header>
+    <div class="wrap">
+      <h1 id="title">Internet support</h1>
+      <div id="status" aria-live="polite"><span class="dot"></span><span id="statusText">Not connected</span></div>
+    </div>
+  </header>
+
+  <section id="startScreen">
+    <div class="wrap">
+      <h2>Talk to us about your internet</h2>
+      <p>You'll speak with our assistant. It will ask what's wrong, run a few checks, and suggest a fix.</p>
+      <button class="btn primary" id="startBtn">Start call</button>
+    </div>
+  </section>
+
+  <main>
+    <div class="wrap" id="log" aria-live="polite"></div>
+  </main>
+
+  <div class="dock">
+    <div class="wrap">
+      <button id="mic" disabled aria-label="Start talking">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3" />
+          <path d="M5 10a7 7 0 0 0 14 0" />
+          <line x1="12" y1="17" x2="12" y2="22" />
+        </svg>
+      </button>
+      <p id="hint">Connecting…</p>
+      <form id="typeForm">
+        <input id="textInput" placeholder="Type your message" autocomplete="off" aria-label="Message" />
+        <button class="btn primary" type="submit">Send</button>
+      </form>
+      <button class="linkish" id="typeToggle" type="button">Type instead</button>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = $("log");
+    const mic = $("mic");
+    const hint = $("hint");
+    const statusText = $("statusText");
+    const textInput = $("textInput");
+    const typeForm = $("typeForm");
+
+    let ws;
+    let stream;
+    let recorder;
+    let chunks = [];
+    let audioCtx, analyser, levelFrame;
+    let lastSteps = "";
+    let pendingAgentTurn = null;
+    let audioFallback;
+    let ended = false;
+
+    // phase: idle | connecting | thinking | speaking | ready | recording | ended
+    function setPhase(phase) {
+      document.body.dataset.phase = phase;
+      const canTalk = phase === "ready" || phase === "recording";
+      mic.disabled = !canTalk;
+      typeForm.querySelector("button").disabled = phase !== "ready";
+      textInput.disabled = phase !== "ready";
+
+      const copy = {
+        connecting: ["Connecting", "Connecting…"],
+        thinking:   ["Thinking", "One moment…"],
+        speaking:   ["Agent speaking", "The mic turns on when the agent finishes"],
+        ready:      ["Your turn", "Tap the mic and speak"],
+        recording:  ["Listening", "Tap again to send"],
+        ended:      ["Call ended", ""],
+      }[phase] || ["", ""];
+      statusText.textContent = copy[0];
+      hint.textContent = copy[1];
+      mic.setAttribute("aria-label", phase === "recording" ? "Stop and send" : "Start talking");
+    }
+
+    function scrollDown() {
+      const main = document.querySelector("main");
+      main.scrollTop = main.scrollHeight;
+    }
+
+    function addTurn(role, text) {
+      const div = document.createElement("div");
+      div.className = `turn ${role}`;
+      const who = document.createElement("div");
+      who.className = "who";
+      who.textContent = role === "user" ? "You" : "Assistant";
+      const p = document.createElement("p");
+      p.textContent = text;
+      div.append(who, p);
+      log.appendChild(div);
+      scrollDown();
+      return div;
+    }
+
+    function addNotice(text, isError = false) {
+      const p = document.createElement("p");
+      p.className = "notice" + (isError ? " error" : "");
+      p.textContent = text;
+      log.appendChild(p);
+      scrollDown();
+    }
+
+    function addSteps(steps) {
+      const box = document.createElement("section");
+      box.className = "steps";
+      const h = document.createElement("h2");
+      h.textContent = "Try these steps";
+      const ol = document.createElement("ol");
+      steps.forEach((step, i) => {
+        const li = document.createElement("li");
+        const label = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.id = `step-${Date.now()}-${i}`;
+        const span = document.createElement("span");
+        span.textContent = step;
+        label.append(cb, span);
+        li.appendChild(label);
+        ol.appendChild(li);
+      });
+      box.append(h, ol);
+      log.appendChild(box);
+      scrollDown();
+    }
+
+    function finishAgentTurn() {
+      clearTimeout(audioFallback);
+      pendingAgentTurn?.classList.remove("live");
+      pendingAgentTurn = null;
+      setPhase(ended ? "ended" : "ready");
+    }
+
+    function playAudio(blob) {
+      clearTimeout(audioFallback);
+      setPhase("speaking");
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = finishAgentTurn;
+      audio.onerror = finishAgentTurn;
+      audio.play().catch(finishAgentTurn);
+    }
+
+    function handleMessage(e) {
+      if (e.data instanceof Blob) {
+        playAudio(e.data);
+        return;
+      }
+      const msg = JSON.parse(e.data);
+
+      if (msg.role === "user") {
+        if (msg.content) addTurn("user", msg.content);
+        return;
+      }
+
+      if (msg.content) {
+        pendingAgentTurn = addTurn("agent", msg.content);
+        pendingAgentTurn.classList.add("live");
+        // If no audio arrives, don't leave the mic locked.
+        audioFallback = setTimeout(finishAgentTurn, 15000);
+      }
+
+      const steps = msg.variables?.solutionSteps;
+      if (steps?.length && JSON.stringify(steps) !== lastSteps) {
+        lastSteps = JSON.stringify(steps);
+        addSteps(steps);
+      }
+
+      if (!msg.content) finishAgentTurn();
+    }
+
+    async function startCall() {
+      $("startBtn").disabled = true;
+      setPhase("connecting");
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        addNotice("Microphone access was blocked. You can still type your messages.", true);
+        typeForm.classList.add("open");
+      }
+
       const res = await fetch("/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tenantId: "tenant-1" }),
       });
+      if (!res.ok) {
+        addNotice("Couldn't start the call. Check that the server is running and try again.", true);
+        return;
+      }
       const session = await res.json();
+      $("title").textContent = `${session.tenant.name} internet support`;
 
       ws = new WebSocket(`ws://${location.host}?sessionId=${session.sessionId}`);
-      ws.onopen = () => addLine("Connected");
-      ws.onmessage = (e) => {
-        if (e.data instanceof Blob) {
-          new Audio(URL.createObjectURL(e.data)).play();
-          return;
-        }
-        const msg = JSON.parse(e.data);
-        if (msg.content) {
-          addLine((msg.role === "user" ? "You: " : "Agent: ") + msg.content);
-        }
-        const steps = msg.variables?.solutionSteps;
-        if (steps?.length && JSON.stringify(steps) !== lastSteps) {
-          lastSteps = JSON.stringify(steps);
-          const ol = document.createElement("ol");
-          steps.forEach((item) => {
-            const li = document.createElement("li");
-            li.textContent = item;
-            ol.appendChild(li);
-          });
-          log.appendChild(ol);
-        }
+      ws.onopen = () => setPhase("thinking");
+      ws.onmessage = handleMessage;
+      ws.onclose = (e) => {
+        ended = true;
+        stopLevelMeter();
+        stream?.getTracks().forEach((t) => t.stop());
+        const wait = () => {
+          if (document.body.dataset.phase === "speaking") return setTimeout(wait, 300);
+          setPhase("ended");
+          addNotice(e.code === 1000 ? "The call has ended." : "The connection was lost.", e.code !== 1000);
+          const again = document.createElement("button");
+          again.className = "btn";
+          again.textContent = "Start a new call";
+          again.onclick = () => location.reload();
+          const holder = document.createElement("p");
+          holder.className = "notice";
+          holder.appendChild(again);
+          log.appendChild(holder);
+          scrollDown();
+        };
+        wait();
       };
     }
 
-    document.getElementById("send").onclick = () => {
-      addLine("You: " + input.value);
-      ws.send(input.value);
-      input.value = "";
-    };
+    function startLevelMeter() {
+      audioCtx ??= new AudioContext();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      const tick = () => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const v of data) sum += ((v - 128) / 128) ** 2;
+        const level = Math.min(1, Math.sqrt(sum / data.length) * 4);
+        mic.style.setProperty("--level", level.toFixed(3));
+        levelFrame = requestAnimationFrame(tick);
+      };
+      tick();
+    }
 
-    let recorder;
-    let chunks = [];
+    function stopLevelMeter() {
+      cancelAnimationFrame(levelFrame);
+      mic.style.setProperty("--level", 0);
+    }
 
-    const talk = document.getElementById("talk");
-
-    talk.onmousedown = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+    function startRecording() {
+      const type = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       chunks = [];
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = async () => {
-        const blob = new Blob(chunks, { type: "audio/webm" });
+        stopLevelMeter();
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        if (blob.size < 2000) {
+          setPhase("ready");
+          hint.textContent = "That was too short. Tap the mic and try again.";
+          return;
+        }
+        setPhase("thinking");
         ws.send(await blob.arrayBuffer());
-        stream.getTracks().forEach((t) => t.stop());
       };
       recorder.start();
+      startLevelMeter();
+      setPhase("recording");
+    }
+
+    mic.onclick = () => {
+      if (!stream) return;
+      if (document.body.dataset.phase === "recording") recorder.stop();
+      else if (document.body.dataset.phase === "ready") startRecording();
     };
 
-    talk.onmouseup = () => recorder?.stop();
+    document.addEventListener("keydown", (e) => {
+      if (e.code === "Space" && document.activeElement !== textInput && !mic.disabled) {
+        e.preventDefault();
+        mic.click();
+      }
+    });
 
-    start();
+    $("typeToggle").onclick = () => {
+      typeForm.classList.toggle("open");
+      $("typeToggle").textContent = typeForm.classList.contains("open") ? "Use the mic" : "Type instead";
+      if (typeForm.classList.contains("open")) textInput.focus();
+    };
+
+    typeForm.onsubmit = (e) => {
+      e.preventDefault();
+      const text = textInput.value.trim();
+      if (!text || document.body.dataset.phase !== "ready") return;
+      addTurn("user", text);
+      ws.send(text);
+      textInput.value = "";
+      setPhase("thinking");
+    };
+
+    $("startBtn").onclick = startCall;
   </script>
 </body>
 </html>
