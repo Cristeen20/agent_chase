@@ -1,6 +1,7 @@
 import { StateGraph, START, END } from "@langchain/langgraph";
 import { RedisSaver } from "@langchain/langgraph-checkpoint-redis";
 import { AgentState } from "./state.js";
+import { redisUrl } from "../lib/redis.js";
 import { createAgentNode } from "./createNode.js";
 import { listenNode } from "./nodes/listen.js";
 import {
@@ -26,7 +27,7 @@ function routeAfterListen(state: typeof AgentState.State) {
   return state.currentStep;
 }
 
-const checkpointer = await RedisSaver.fromUrl("redis://localhost:6379");
+const checkpointer = await RedisSaver.fromUrl(redisUrl);
 
 export const graph = new StateGraph(AgentState)
   .addNode("greeting", createAgentNode(greetingConfig))
