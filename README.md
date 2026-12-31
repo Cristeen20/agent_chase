@@ -2,6 +2,8 @@
 
 A voice support agent for internet troubleshooting, built on LangGraph and OpenAI. Users talk to it in the browser: it captures the problem, runs diagnostics, suggests fix steps and hands off to a human when it can't help.
 
+https://agent-chase-app-production.up.railway.app/
+
 ## How it works
 
 The conversation is a LangGraph state machine. Each step is an LLM node with its own prompt, tools and allowed transitions, defined in `src/agent/nodes/configs.ts`. The model moves between steps by calling `go_to_<step>` tools, and between turns the graph pauses until the user's next message arrives.
